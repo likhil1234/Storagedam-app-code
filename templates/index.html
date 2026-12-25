@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>StorageDam — Private Clipboard & Media Storage</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --border: #2a2f3a;
+      --text: #eef0f4;
+      --muted: #9aa3b2;
+      --accent: #4f8cff;
+      --accent-hover: #3b76e6;
+      --danger: #e5484d;
+      --success: #30a46c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    #login-screen {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 20px;
+    }
+    .login-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 32px; width: 100%; max-width: 400px; text-align: center;
+    }
+    .login-card h1 { font-size: 1.6rem; margin-bottom: 8px; }
+    .login-card p { color: var(--muted); font-size: 0.92rem; margin-bottom: 24px; }
+    .input-group { position: relative; margin-bottom: 16px; }
+    input[type="text"], input[type="password"], textarea {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 12px 14px; font-size: 0.95rem;
+      outline: none;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    .toggle-vis {
+      position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.85rem;
+    }
+
+    button {
+      border: none; border-radius: 8px; padding: 10px 16px; font-size: 0.9rem;
+      font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: #262b36; color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: #313745; }
+    .btn-danger { background: rgba(229,72,77,0.15); color: #ff7b7f; border: 1px solid rgba(229,72,77,0.3); }
+    .btn-danger:hover { background: rgba(229,72,77,0.28); }
+    .btn-full { width: 100%; }
+
+    #app-screen { display: none; max-width: 960px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+    }
+    header h2 { font-size: 1.3rem; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+    .tab-btn {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 10px 18px;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; margin-bottom: 18px;
+    }
+    textarea { min-height: 140px; resize: vertical; margin: 10px 0 12px; line-height: 1.5; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    .notes-list { display: grid; gap: 12px; }
+    .note-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .note-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.85rem; margin-bottom: 8px; }
+    .note-preview {
+      background: var(--bg); padding: 10px; border-radius: 6px; font-family: monospace;
+      font-size: 0.88rem; white-space: pre-wrap; max-height: 120px; overflow-y: auto; margin-bottom: 10px;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border); border-radius: 12px; padding: 32px;
+      text-align: center; color: var(--muted); cursor: pointer; margin-bottom: 20px;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); color: var(--text); }
+    .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+    .media-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .media-preview {
+      height: 150px; background: #0a0c10; display: flex; align-items: center; justify-content: center;
+    }
+    .media-preview img, .media-preview video { width: 100%; height: 100%; object-fit: cover; }
+    .media-info { padding: 12px; font-size: 0.85rem; }
+    .media-name { font-weight: 600; word-break: break-all; margin-bottom: 4px; }
+    .media-size { color: var(--muted); margin-bottom: 10px; }
+
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; background: #222733; color: #fff;
+      border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px;
+      display: none; font-size: 0.9rem; z-index: 999;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="login-screen">
+    <div class="login-card">
+      <h1>🔐 StorageDam</h1>
+      <p>Enter any secret text code to open your private clipboard & media vault.</p>
+      <div class="input-group">
+        <input type="password" id="passphrase-input" placeholder="Enter your secret vault code..." />
+        <button type="button" class="toggle-vis" onclick="togglePassVisibility()">Show</button>
+      </div>
+      <button class="btn-primary btn-full" onclick="login()">Access Vault</button>
+      <p id="login-error" style="color:#ff7b7f; margin-top:12px; font-size:0.85rem;"></p>
+    </div>
+  </div>
+
+  <div id="app-screen">
+    <header>
+      <h2>🔐 StorageDam</h2>
+      <div class="row">
+        <button class="btn-secondary" onclick="refreshVault()">Refresh</button>
+        <button class="btn-danger" onclick="logout()">Lock / Logout</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('notes', this)">Clipboard & Notes</button>
+      <button class="tab-btn" onclick="switchTab('media', this)">Media & Files</button>
+    </div>
+
+    <div id="panel-notes" class="panel active">
+      <div class="card">
+        <input type="text" id="note-title" placeholder="Optional note title (auto-named if left blank)" />
+        <textarea id="note-content" placeholder="Paste or type text here..."></textarea>
+        <div class="row">
+          <button class="btn-primary" id="save-note-btn" onclick="saveNote()">Save to Vault</button>
+          <button class="btn-secondary" onclick="downloadDraftTxt()">Download as .txt</button>
+          <button class="btn-secondary" onclick="clearNoteForm()">Clear</button>
+        </div>
+      </div>
+      <div id="notes-list" class="notes-list"></div>
+    </div>
+
+    <div id="panel-media" class="panel">
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+        Click or drag & drop images, videos, or .txt files here (Max 25 MB)
+        <input type="file" id="file-input" hidden accept=".png,.jpg,.jpeg,.gif,.webp,.mp4,.webm,.mov,.txt" onchange="uploadSelectedFile(this.files[0])" />
+      </div>
+      <div id="media-grid" class="media-grid"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    let currentPassphrase = "";
+    let editingSha = null;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    function togglePassVisibility() {
+      const inp = document.getElementById("passphrase-input");
+      const btn = document.querySelector(".toggle-vis");
+      if (inp.type === "password") { inp.type = "text"; btn.textContent = "Hide"; }
+      else { inp.type = "password"; btn.textContent = "Show"; }
+    }
+
+    async function login() {
+      const val = document.getElementById("passphrase-input").value.trim();
+      const err = document.getElementById("login-error");
+      if (!val) { err.textContent = "Please enter a vault code."; return; }
+      err.textContent = "";
+      currentPassphrase = val;
+      const ok = await refreshVault();
+      if (ok) {
+        document.getElementById("login-screen").style.display = "none";
+        document.getElementById("app-screen").style.display = "block";
+      } else {
+        currentPassphrase = "";
+        err.textContent = "Could not connect to vault. Check server/.env config.";
+      }
+    }
+
+    function logout() {
+      currentPassphrase = "";
+      editingSha = null;
+      document.getElementById("passphrase-input").value = "";
+      document.getElementById("app-screen").style.display = "none";
+      document.getElementById("login-screen").style.display = "flex";
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("panel-" + name).classList.add("active");
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    async function refreshVault() {
+      try {
+        const res = await fetch("/api/list", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passphrase: currentPassphrase })
+        });
+        const data = await res.json();
+        if (!res.ok) { showToast(data.error || "Error loading vault"); return false; }
+        renderNotes(data.notes || []);
+        renderMedia(data.media || []);
+        return true;
+      } catch (e) {
+        showToast("Network error.");
+        return false;
+      }
+    }
+
+    function renderNotes(notes) {
+      const container = document.getElementById("notes-list");
+      container.innerHTML = "";
+      if (!notes.length) {
+        container.innerHTML = `<p style="color:var(--muted); text-align:center; padding:16px;">No notes saved yet.</p>`;
+        return;
+      }
+      notes.forEach(note => {
+        const el = document.createElement("div");
+        el.className = "note-item";
+        el.innerHTML = `
+          <div class="note-meta">
+            <strong>${escapeHtml(note.name)}</strong>
+            <span>${formatSize(note.size)}</span>
+          </div>
+          <div class="note-preview">${escapeHtml(note.content)}</div>
+          <div class="row">
+            <button class="btn-primary" onclick="copyText(${JSON.stringify(note.content).replace(/"/g, '&quot;')})">Copy</button>
+            <button class="btn-secondary" onclick='editNote(${JSON.stringify(note).replace(/'/g, "&#39;")})'>Edit</button>
+            <button class="btn-secondary" onclick="downloadTextBlob(${JSON.stringify(note.name).replace(/"/g, '&quot;')}, ${JSON.stringify(note.content).replace(/"/g, '&quot;')})">Download .txt</button>
+            <button class="btn-danger" onclick="deleteItem(${JSON.stringify(note.path).replace(/"/g, '&quot;')}, ${JSON.stringify(note.sha).replace(/"/g, '&quot;')})">Delete</button>
+          </div>
+        `;
+        container.appendChild(el);
+      });
+    }
+
+    function renderMedia(items) {
+      const grid = document.getElementById("media-grid");
+      grid.innerHTML = "";
+      if (!items.length) {
+        grid.innerHTML = `<p style="color:var(--muted); grid-column:1/-1; text-align:center; padding:16px;">No media files uploaded yet.</p>`;
+        return;
+      }
+      items.forEach(item => {
+        const qPass = encodeURIComponent(currentPassphrase);
+        const qName = encodeURIComponent(item.name);
+        const previewUrl = `/api/download?passphrase=${qPass}&category=media&filename=${qName}&preview=true`;
+        const downloadUrl = `/api/download?passphrase=${qPass}&category=media&filename=${qName}`;
+
+        let mediaHtml = `<span style="color:var(--muted);">📄 File</span>`;
+        if (item.type === "image") mediaHtml = `<img src="${previewUrl}" alt="${escapeHtml(item.name)}" />`;
+        else if (item.type === "video") mediaHtml = `<video src="${previewUrl}" controls></video>`;
+
+        const card = document.createElement("div");
+        card.className = "media-card";
+        card.innerHTML = `
+          <div class="media-preview">${mediaHtml}</div>
+          <div class="media-info">
+            <div class="media-name">${escapeHtml(item.name)}</div>
+            <div class="media-size">${formatSize(item.size)}</div>
+            <div class="row">
+              <a href="${downloadUrl}" download="${escapeHtml(item.name)}" style="text-decoration:none;">
+                <button class="btn-secondary">Download</button>
+              </a>
+              <button class="btn-danger" onclick="deleteItem(${JSON.stringify(item.path).replace(/"/g, '&quot;')}, ${JSON.stringify(item.sha).replace(/"/g, '&quot;')})">Delete</button>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    async function saveNote() {
+      const title = document.getElementById("note-title").value.trim();
+      const content = document.getElementById("note-content").value;
+      if (!content.trim()) { showToast("Write or paste some text first."); return; }
+
+      const res = await fetch("/api/notes/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase: currentPassphrase, title, content, sha: editingSha })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(editingSha ? "Note updated!" : "Note saved to vault!");
+        clearNoteForm();
+        refreshVault();
+      } else {
+        showToast(data.error || "Failed to save note.");
+      }
+    }
+
+    function editNote(note) {
+      document.getElementById("note-title").value = note.name;
+      document.getElementById("note-content").value = note.content;
+      editingSha = note.sha;
+      document.getElementById("save-note-btn").textContent = "Update Note";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function clearNoteForm() {
+      document.getElementById("note-title").value = "";
+      document.getElementById("note-content").value = "";
+      editingSha = null;
+      document.getElementById("save-note-btn").textContent = "Save to Vault";
+    }
+
+    function downloadDraftTxt() {
+      const content = document.getElementById("note-content").value;
+      if (!content.trim()) { showToast("Nothing to download."); return; }
+      const rawTitle = document.getElementById("note-title").value.trim() || "note";
+      const fname = rawTitle.endsWith(".txt") ? rawTitle : rawTitle + ".txt";
+      downloadTextBlob(fname, content);
+    }
+
+    function downloadTextBlob(filename, text) {
+      const blob = new Blob([text], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text).then(() => showToast("Copied to clipboard!"));
+    }
+
+    async function uploadSelectedFile(file) {
+      if (!file) return;
+      if (file.size > 25 * 1024 * 1024) {
+        showToast("File exceeds 25 MB limit.");
+        return;
+      }
+      showToast("Uploading " + file.name + "...");
+      const formData = new FormData();
+      formData.append("passphrase", currentPassphrase);
+      formData.append("file", file);
+
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (res.ok) {
+        showToast("Uploaded " + data.name + "!");
+        refreshVault();
+      } else {
+        showToast(data.error || "Upload failed.");
+      }
+    }
+
+    async function deleteItem(path, sha) {
+      if (!confirm("Delete this item permanently from your vault?")) return;
+      const res = await fetch("/api/delete", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase: currentPassphrase, path, sha })
+      });
+      const data = await res.json();
+      if (res.ok) { showToast("Deleted."); refreshVault(); }
+      else { showToast(data.error || "Delete failed."); }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    const dz = document.getElementById("dropzone");
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", e => {
+      e.preventDefault(); dz.classList.remove("dragover");
+      if (e.dataTransfer.files.length) uploadSelectedFile(e.dataTransfer.files[0]);
+    });
+  </script>
+</body>
+</html>
