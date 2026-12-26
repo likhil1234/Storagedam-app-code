@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" href="/static/StorageDam-Logo.png">
   <meta charset="UTF-8" />
   <title>StorageDam — Private Clipboard & Media Storage</title>
   <style>
@@ -108,7 +109,59 @@
       border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px;
       display: none; font-size: 0.9rem; z-index: 999;
     }
+    /* Upload Loader (Cat + Percentage) */
+#upload-loader {
+  display: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px 8px; /* tighter bottom padding */
+  margin-bottom: 20px;
+  text-align: center;
+  overflow: hidden; /* trims the extra transparent Lottie space cleanly */
+}
+#upload-status {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+}
+#upload-percent {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: -54px; /* pulls 100% closer to the enlarged cat */
+  position: relative;
+  z-index: 2;
+}
+#upload-loader lottie-player {
+  margin: 0 auto -36px; /* negative bottom margin removes the empty space below the cat */
+  width: 210px;
+  height: 210px;
+}
+.btn-delete-anim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.btn-delete-anim lottie-player {
+  width: 42px;
+  height: 42px;
+  pointer-events: none;
+  transform: translateY(-10px) scale(1.8); /* centers vertically + fills the button */
+  transition: transform 0.15s ease;
+}
+
+.btn-delete-anim:hover:not(:disabled) lottie-player {
+  transform: translateY(-10px) scale(2.3);
+}
   </style>
+  <script src="https://unpkg.com/@lottiefiles/lottie-player@latest/dist/lottie-player.js"></script>
 </head>
 <body>
 
@@ -130,7 +183,7 @@
       <h2>🔐 StorageDam</h2>
       <div class="row">
         <button class="btn-secondary" onclick="refreshVault()">Refresh</button>
-        <button class="btn-danger" onclick="logout()">Lock / Logout</button>
+        <button class="btn-danger" onclick="logout()">Logout</button>
       </div>
     </header>
 
@@ -157,6 +210,17 @@
         Click or drag & drop images, videos, or .txt files here (Max 25 MB)
         <input type="file" id="file-input" hidden accept=".png,.jpg,.jpeg,.gif,.webp,.mp4,.webm,.mov,.txt" onchange="uploadSelectedFile(this.files[0])" />
       </div>
+      <div id="upload-loader">
+  <div id="upload-status">Preparing upload...</div>
+  <div id="upload-percent">0%</div>
+  <lottie-player
+    src="/static/Loader-cat.json"
+    background="transparent"
+    speed="1"
+    loop
+    autoplay>
+  </lottie-player>
+</div>
       <div id="media-grid" class="media-grid"></div>
     </div>
   </div>
@@ -256,7 +320,9 @@
             <button class="btn-primary" onclick="copyText(${JSON.stringify(note.content).replace(/"/g, '&quot;')})">Copy</button>
             <button class="btn-secondary" onclick='editNote(${JSON.stringify(note).replace(/'/g, "&#39;")})'>Edit</button>
             <button class="btn-secondary" onclick="downloadTextBlob(${JSON.stringify(note.name).replace(/"/g, '&quot;')}, ${JSON.stringify(note.content).replace(/"/g, '&quot;')})">Download .txt</button>
-            <button class="btn-danger" onclick="deleteItem(${JSON.stringify(note.path).replace(/"/g, '&quot;')}, ${JSON.stringify(note.sha).replace(/"/g, '&quot;')})">Delete</button>
+            <button class="btn-danger btn-delete-anim" aria-label="Delete" title="Delete" onclick="deleteItem(this, ${JSON.stringify(note.path).replace(/"/g, '&quot;')}, ${JSON.stringify(note.sha).replace(/"/g, '&quot;')})">
+  <lottie-player src="/static/Trash.json" background="transparent" speed="1"></lottie-player>
+</button>
           </div>
         `;
         container.appendChild(el);
@@ -291,7 +357,9 @@
               <a href="${downloadUrl}" download="${escapeHtml(item.name)}" style="text-decoration:none;">
                 <button class="btn-secondary">Download</button>
               </a>
-              <button class="btn-danger" onclick="deleteItem(${JSON.stringify(item.path).replace(/"/g, '&quot;')}, ${JSON.stringify(item.sha).replace(/"/g, '&quot;')})">Delete</button>
+              <button class="btn-danger btn-delete-anim" aria-label="Delete" title="Delete" onclick="deleteItem(this, ${JSON.stringify(item.path).replace(/"/g, '&quot;')}, ${JSON.stringify(item.sha).replace(/"/g, '&quot;')})">
+  <lottie-player src="/static/Trash.json" background="transparent" speed="1"></lottie-player>
+</button>
             </div>
           </div>
         `;
@@ -354,38 +422,105 @@
       navigator.clipboard.writeText(text).then(() => showToast("Copied to clipboard!"));
     }
 
-    async function uploadSelectedFile(file) {
-      if (!file) return;
-      if (file.size > 25 * 1024 * 1024) {
-        showToast("File exceeds 25 MB limit.");
-        return;
-      }
-      showToast("Uploading " + file.name + "...");
-      const formData = new FormData();
-      formData.append("passphrase", currentPassphrase);
-      formData.append("file", file);
+    function uploadSelectedFile(file) {
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) {
+    showToast("File exceeds 25 MB limit.");
+    return;
+  }
 
-      const res = await fetch("/api/upload", { method: "POST", body: formData });
-      const data = await res.json();
-      if (res.ok) {
+  const loader = document.getElementById("upload-loader");
+  const percentEl = document.getElementById("upload-percent");
+  const statusEl = document.getElementById("upload-status");
+  const dropzone = document.getElementById("dropzone");
+
+  loader.style.display = "block";
+  dropzone.style.display = "none";
+  percentEl.textContent = "0%";
+  statusEl.textContent = `Uploading ${file.name} (0 / ${formatSize(file.size)})`;
+
+  const formData = new FormData();
+  formData.append("passphrase", currentPassphrase);
+  formData.append("file", file);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/upload", true);
+
+  // Real-time upload percentage
+  xhr.upload.addEventListener("progress", (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 100);
+      percentEl.textContent = `${pct}%`;
+      if (pct < 100) {
+        statusEl.textContent = `Uploading ${file.name} (${formatSize(e.loaded)} / ${formatSize(e.total)})`;
+      } else {
+        statusEl.textContent = `Saving File🛡️ ${file.name} `;
+      }
+    }
+  });
+
+  xhr.onload = () => {
+    loader.style.display = "none";
+    dropzone.style.display = "block";
+    document.getElementById("file-input").value = "";
+
+    try {
+      const data = JSON.parse(xhr.responseText);
+      if (xhr.status >= 200 && xhr.status < 300) {
         showToast("Uploaded " + data.name + "!");
         refreshVault();
       } else {
         showToast(data.error || "Upload failed.");
       }
+    } catch {
+      showToast("Upload failed. Unexpected server response.");
     }
+  };
 
-    async function deleteItem(path, sha) {
-      if (!confirm("Delete this item permanently from your vault?")) return;
-      const res = await fetch("/api/delete", {
+  xhr.onerror = () => {
+    loader.style.display = "none";
+    dropzone.style.display = "block";
+    document.getElementById("file-input").value = "";
+    showToast("Network error during upload.");
+  };
+
+  xhr.send(formData);
+}
+
+  async function deleteItem(btn, path, sha) {
+  btn.disabled = true;
+
+  const player = btn.querySelector("lottie-player");
+  if (player) {
+    player.seek(0);
+    player.play();
+  }
+
+  const animDone = new Promise(resolve => setTimeout(resolve, 1800));
+
+  try {
+    const [res] = await Promise.all([
+      fetch("/api/delete", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passphrase: currentPassphrase, path, sha })
-      });
-      const data = await res.json();
-      if (res.ok) { showToast("Deleted."); refreshVault(); }
-      else { showToast(data.error || "Delete failed."); }
+      }),
+      animDone
+    ]);
+    const data = await res.json();
+
+    if (res.ok) {
+      showToast("Deleted.");
+      refreshVault();
+    } else {
+      btn.disabled = false;
+      showToast(data.error || "Delete failed.");
     }
+  } catch {
+    btn.disabled = false;
+    showToast("Network error while deleting.");
+  }
+}
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, s => ({
