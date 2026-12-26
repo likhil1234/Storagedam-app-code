@@ -19,7 +19,13 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 GITHUB_REPO = os.getenv("GITHUB_REPO", "").strip()
 GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip()
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB limit
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "mp4", "webm", "mov", "txt"}
+ALLOWED_EXTENSIONS = {
+    "png", "jpg", "jpeg", "gif", "webp",
+    "mp4", "webm", "mov",
+    "txt", "md", "json", "csv",
+    "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx",
+    "zip"
+}
 
 GITHUB_API_BASE = f"https://api.github.com/repos/{GITHUB_REPO}/contents"
 
